@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BioAuth — Face + Blink Password</title>
+<script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg:      #0a0a0f;
+    --surface: #111118;
+    --surf2:   #1a1a24;
+    --border:  rgba(255,255,255,0.08);
+    --borderA: rgba(100,200,255,0.4);
+    --text:    #e8e8f0;
+    --muted:   #6b6b80;
+    --accent:  #3df5c1;
+    --blue:    #5b8fff;
+    --danger:  #ff5f6d;
+    --warn:    #ffcc44;
+    --r:       16px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Syne', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem 4rem;
+  }
+
+  /* ── HEADER ── */
+  header { text-align: center; margin-bottom: 2rem; }
+  header h1 {
+    font-size: clamp(1.8rem, 4vw, 2.6rem);
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--accent), var(--blue));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; font-family: 'DM Mono', monospace; }
+
+  /* ── CARD ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 1.8rem;
+    width: 100%;
+    max-width: 560px;
+    margin-bottom: 1.5rem;
+  }
+  .card-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-bottom: 1.2rem;
+  }
+
+  /* ── VIDEO ── */
+  .video-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4/3;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid var(--border);
+  }
+  video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(-1);
+  }
+  #overlay {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    transform: scaleX(-1);
+    pointer-events: none;
+  }
+  .scan-ring {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    width: 180px; height: 180px;
+    border-radius: 50%;
+    border: 2px solid rgba(61,245,193,0.25);
+    pointer-events: none;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%,100%{ border-color:rgba(61,245,193,0.15); transform:translate(-50%,-50%) scale(1); }
+    50%    { border-color:rgba(61,245,193,0.55); transform:translate(-50%,-50%) scale(1.06); }
+  }
+
+  /* face status pill */
+  .face-pill {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(0,0,0,0.78);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .face-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .face-pill.ok   { color: var(--accent); border-color: var(--accent); }
+  .face-pill.ok   .dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .face-pill.bad  { color: var(--danger); border-color: var(--danger); }
+  .face-pill.bad  .dot { background: var(--danger); }
+
+  /* blink flash badge */
+  .blink-flash {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.85);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 5px 18px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    color: var(--accent);
+    display: none;
+    animation: flashIn 0.15s ease;
+  }
+  @keyframes flashIn { from { opacity:0; transform:translateX(-50%) scale(0.9); } to { opacity:1; transform:translateX(-50%) scale(1); } }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 0.72rem 1.4rem;
+    border-radius: 10px; border: none;
+    font-family: 'Syne', sans-serif; font-size: 0.92rem; font-weight: 600;
+    cursor: pointer; transition: all 0.18s;
+  }
+  .btn-primary { background: var(--accent); color: #0a0a0f; }
+  .btn-primary:hover { filter: brightness(1.12); transform: translateY(-1px); }
+  .btn-primary:active { transform: scale(0.97); }
+  .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; transform: none; filter: none; }
+  .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .btn-outline:hover { border-color: var(--borderA); color: var(--blue); }
+  .btn-danger { background: rgba(255,95,109,0.12); color: var(--danger); border: 1px solid rgba(255,95,109,0.3); }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 1rem; }
+
+  /* ── FORMS ── */
+  .form-group { margin-bottom: 1rem; }
+  label {
+    display: block; font-size: 0.78rem; color: var(--muted);
+    font-family: 'DM Mono', monospace; margin-bottom: 0.35rem;
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  input[type="text"] {
+    width: 100%; background: var(--surf2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 0.7rem 1rem; color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 1rem; outline: none;
+    transition: border-color 0.2s;
+  }
+  input[type="text"]:focus { border-color: var(--borderA); }
+
+  /* ── MESSAGES ── */
+  .msg { padding: 0.85rem 1rem; border-radius: 10px; font-size: 0.87rem; line-height: 1.55; margin: 0.8rem 0; }
+  .msg.info    { background: rgba(91,143,255,0.1);  border: 1px solid rgba(91,143,255,0.3);  color: #a0b8ff; }
+  .msg.success { background: rgba(61,245,193,0.1);  border: 1px solid rgba(61,245,193,0.3);  color: var(--accent); }
+  .msg.error   { background: rgba(255,95,109,0.1);  border: 1px solid rgba(255,95,109,0.3);  color: var(--danger); }
+  .msg.warn    { background: rgba(255,204,68,0.1);  border: 1px solid rgba(255,204,68,0.3);  color: var(--warn); }
+
+  /* ── STEPPER ── */
+  .stepper { display: flex; align-items: center; gap: 8px; margin-bottom: 1.4rem; font-family: 'DM Mono', monospace; font-size: 0.78rem; color: var(--muted); }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--surf2); border: 1px solid var(--border); transition: all 0.25s; }
+  .sdot.on   { background: var(--blue);   border-color: var(--blue);   box-shadow: 0 0 6px var(--blue); }
+  .sdot.done { background: var(--accent); border-color: var(--accent); }
+
+  /* ── PIN SELECTOR ── */
+  .pin-display {
+    display: flex; gap: 14px; justify-content: center; margin: 1rem 0;
+  }
+  .pin-slot {
+    width: 72px; height: 80px;
+    background: var(--surf2); border: 2px solid var(--border);
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 2.2rem; font-weight: 800;
+    font-family: 'DM Mono', monospace; color: var(--blue);
+    transition: all 0.2s;
+  }
+  .pin-slot.active { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(91,143,255,0.2); }
+  .pin-slot.filled { border-color: var(--accent); color: var(--accent); }
+
+  .numpad {
+    display: grid; grid-template-columns: repeat(5,1fr); gap: 8px; margin: 1rem 0;
+  }
+  .nkey {
+    aspect-ratio: 1; border-radius: 10px;
+    background: var(--surf2); border: 1.5px solid var(--border);
+    color: var(--text); font-size: 1.3rem; font-weight: 700;
+    font-family: 'DM Mono', monospace; cursor: pointer;
+    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .nkey:hover    { background: var(--surface); border-color: var(--borderA); color: var(--blue); }
+  .nkey:active   { transform: scale(0.92); }
+  .nkey.selected { background: rgba(61,245,193,0.12); border-color: var(--accent); color: var(--accent); }
+
+  /* ── TIMER ARENA ── */
+  .timer-arena {
+    margin: 1.2rem 0;
+    background: var(--surf2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.6rem 1rem 1.2rem;
+    text-align: center;
+  }
+  .big-num {
+    font-size: 6rem; font-weight: 800; line-height: 1;
+    font-family: 'DM Mono', monospace;
+    color: var(--muted);
+    display: block; min-height: 7rem;
+    transition: color 0.12s, transform 0.12s;
+  }
+  .big-num.active   { color: var(--warn); transform: scale(1.14); }
+  .big-num.hit      { color: var(--accent) !important; transform: scale(1.22) !important; }
+  .big-num.finished { color: var(--accent); }
+
+  .timer-sub {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem; color: var(--muted);
+    margin-top: 0.5rem;
+  }
+
+  /* progress bar under timer */
+  .tick-bar-outer { width: 100%; height: 3px; background: var(--border); border-radius: 2px; margin-top: 0.8rem; overflow: hidden; }
+  .tick-bar-inner { height: 100%; width: 0%; background: linear-gradient(90deg, var(--blue), var(--accent)); border-radius: 2px; transition: width linear; }
+
+  /* blink dots row */
+  .blink-row {
+    display: flex; justify-content: center; gap: 10px; margin-top: 1rem; flex-wrap: wrap;
+  }
+  .bk {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: var(--surface); border: 2px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'DM Mono', monospace; font-size: 0.85rem; color: var(--muted);
+    transition: all 0.25s;
+  }
+  .bk.hit  { background: rgba(61,245,193,0.14); border-color: var(--accent); color: var(--accent); transform: scale(1.1); }
+  .bk.miss { background: rgba(255,95,109,0.1);  border-color: var(--danger);  color: var(--danger); }
+
+  /* ── WELCOME ── */
+  .welcome { text-align: center; padding: 0.4rem 0 1rem; }
+  .welcome h3 {
+    font-size: 1.5rem; font-weight: 800;
+    background: linear-gradient(135deg, var(--accent), var(--blue));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 0.3rem;
+  }
+
+  /* ── LOADING ── */
+  #loading-screen {
+    position: fixed; inset: 0; background: var(--bg); z-index: 999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+  }
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--surf2); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-screen p { font-family: 'DM Mono', monospace; font-size: 0.82rem; color: var(--muted); }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ LOADING ═══════════════ -->
+<div id="loading-screen">
+  <div class="spinner"></div>
+  <p id="load-msg">Loading face detection models…</p>
+</div>
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header>
+  <h1>BioAuth</h1>
+  <p>Face Recognition + Blink Password</p>
+</header>
+
+<!-- ═══════════════ MAIN CARD ═══════════════ -->
+<div id="main-card" class="card hidden">
+
+  <!-- stepper -->
+  <div class="stepper">
+    <div class="sdot" id="sd1"></div>
+    <div class="sdot" id="sd2"></div>
+    <div class="sdot" id="sd3"></div>
+    <span id="step-lbl">Ready</span>
+  </div>
+
+  <!-- camera -->
+  <div class="video-wrap">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay"></canvas>
+    <div class="scan-ring"></div>
+    <div class="face-pill" id="face-pill">
+      <div class="dot"></div><span id="face-txt">Initializing…</span>
+    </div>
+    <div class="blink-flash" id="blink-flash">👁 BLINK DETECTED</div>
+  </div>
+
+  <!-- ─── HOME ─── -->
+  <div id="sec-home" style="margin-top:1.4rem;">
+    <div class="msg info">Camera active. Position your face clearly in frame.</div>
+    <div class="row">
+      <button class="btn btn-primary" id="btn-register">+ Register New User</button>
+      <button class="btn btn-outline"  id="btn-login">Log In</button>
+    </div>
+  </div>
+
+  <!-- ─── REGISTER: step 1 – name ─── -->
+  <div id="sec-reg-name" class="hidden" style="margin-top:1.2rem;">
+    <div class="form-group">
+      <label>First Name</label>
+      <input type="text" id="reg-first" placeholder="e.g. Arjun" maxlength="30">
+    </div>
+    <div class="form-group">
+      <label>Last Name</label>
+      <input type="text" id="reg-last" placeholder="e.g. Sharma" maxlength="30">
+    </div>
+    <div id="reg-name-msg"></div>
+    <div class="row">
+      <button class="btn btn-primary" id="btn-reg-next">Next →</button>
+      <button class="btn btn-outline"  id="btn-reg-c1">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ─── REGISTER: step 2 – choose pin ─── -->
+  <div id="sec-reg-pin" class="hidden" style="margin-top:1.2rem;">
+    <div class="msg info">
+      Choose your <strong>2-digit blink password</strong> (any two numbers from 1–5).<br>
+      During verification, a timer counts 1 → 5. Blink exactly when your numbers appear.
+    </div>
+    <div class="pin-display">
+      <div class="pin-slot active" id="slot-0">–</div>
+      <div class="pin-slot"        id="slot-1">–</div>
+    </div>
+    <div class="numpad" id="numpad"></div>
+    <div id="reg-pin-msg"></div>
+    <div class="row">
+      <button class="btn btn-primary" id="btn-pin-confirm" disabled>Confirm →</button>
+      <button class="btn btn-outline"  id="btn-reg-c2">← Back</button>
+    </div>
+  </div>
+
+  <!-- ─── REGISTER: step 3 – verify blink ─── -->
+  <div id="sec-reg-blink" class="hidden" style="margin-top:1.2rem;">
+    <div class="msg warn" id="reg-blink-info">
+      Timer counts <strong>1 → 5</strong>, one number every <strong>2 seconds</strong>.<br>
+      Blink only when your chosen numbers appear. This confirms your password.
+    </div>
+    <div class="timer-arena">
+      <span class="big-num" id="reg-num">–</span>
+      <div class="timer-sub" id="reg-sub">Press Start when ready</div>
+      <div class="tick-bar-outer"><div class="tick-bar-inner" id="reg-bar"></div></div>
+      <div class="blink-row" id="reg-dots"></div>
+    </div>
+    <div id="reg-blink-msg"></div>
+    <div class="row" id="reg-blink-btns">
+      <button class="btn btn-primary" id="btn-reg-start">▶ Start Timer</button>
+      <button class="btn btn-outline"  id="btn-reg-c3">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ─── LOGIN: step 1 – identify face ─── -->
+  <div id="sec-login-face" class="hidden" style="margin-top:1.2rem;">
+    <div class="msg info">Look at the camera. We will identify you by your face.</div>
+    <div id="login-face-msg"></div>
+    <div class="row">
+      <button class="btn btn-primary" id="btn-identify">Identify Me</button>
+      <button class="btn btn-outline"  id="btn-login-c1">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ─── LOGIN: step 2 – blink password ─── -->
+  <div id="sec-login-blink" class="hidden" style="margin-top:1.2rem;">
+    <div class="welcome">
+      <h3 id="welcome-name">Welcome back!</h3>
+      <p style="color:var(--muted);font-size:0.83rem;">Verify with your blink password</p>
+    </div>
+    <div class="msg warn" style="font-size:0.83rem;">
+      Blink <strong>only</strong> at your secret numbers. Do not blink at other numbers.
+    </div>
+    <div class="timer-arena">
+      <span class="big-num" id="login-num">–</span>
+      <div class="timer-sub" id="login-sub">Press Start when ready</div>
+      <div class="tick-bar-outer"><div class="tick-bar-inner" id="login-bar"></div></div>
+      <div class="blink-row" id="login-dots"></div>
+    </div>
+    <div id="login-blink-msg"></div>
+    <div class="row" id="login-blink-btns">
+      <button class="btn btn-primary" id="btn-login-start">▶ Start Timer</button>
+      <button class="btn btn-outline"  id="btn-login-c2">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ─── ACCESS GRANTED ─── -->
+  <div id="sec-granted" class="hidden" style="margin-top:1.2rem;">
+    <div class="msg success" style="text-align:center;font-size:1.05rem;padding:1.2rem;">
+      ✓ Access Granted<br>
+      <strong id="granted-name" style="font-size:1.3rem;"></strong>
+    </div>
+    <div id="granted-time" style="margin-top:0.5rem;color:var(--muted);font-size:0.8rem;font-family:'DM Mono',monospace;"></div>
+    <div class="row">
+      <button class="btn btn-outline" id="btn-logout">Log Out</button>
+      <button class="btn btn-danger"  id="btn-delete">Delete My Account</button>
+    </div>
+  </div>
+
+  <!-- ─── ACCESS DENIED ─── -->
+  <div id="sec-denied" class="hidden" style="margin-top:1.2rem;">
+    <div class="msg error" style="text-align:center;padding:1.2rem;">
+      <strong style="font-size:1.1rem;">Access Denied</strong><br>
+      <span id="denied-reason" style="font-size:0.88rem;"></span>
+    </div>
+    <div class="row">
+      <button class="btn btn-outline" id="btn-retry">Try Again</button>
+    </div>
+  </div>
+
+</div><!-- /main-card -->
+
+<!-- ═══════════════ USERS LIST ═══════════════ -->
+<div id="users-card" class="card hidden">
+  <div class="card-title">Registered Users</div>
+  <div id="users-list" style="font-family:'DM Mono',monospace;font-size:0.82rem;color:var(--muted);">None yet.</div>
+</div>
+
+<!-- ═══════════════ SCRIPT ═══════════════ -->
+<script>
+'use strict';
+
+// ════════════════════════════════════════
+//  CONFIG
+// ════════════════════════════════════════
+const MODEL_URL   = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js/weights';
+const DB_KEY      = 'bioauth_v4';
+const TIMER_MAX   = 5;       // timer counts 1 → 5
+const TICK_MS     = 2000;    // 2 seconds per number
+const EAR_THRESH  = 0.24;    // eye-aspect-ratio blink threshold (higher = more sensitive)
+const CONSEC      = 1;       // frames below EAR needed to count as blink start
+const MATCH_DIST  = 0.50;    // face descriptor distance threshold
+
+// ════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════
+let users        = [];
+let currentUser  = null;
+
+// face detection
+let facePresent    = false;
+let lastDescriptor = null;
+
+// blink detection
+let earBelow      = 0;       // consecutive frames with EAR < threshold
+let eyeWasClosed  = false;   // true while eye is down
+let blinkReady    = false;   // set to true when watching for blinks
+let blinkFlag     = false;   // toggled true when a blink is confirmed; timer reads & resets it
+
+// timer
+let timerInt      = null;
+
+// register pin
+let regPin = [];
+
+// ════════════════════════════════════════
+//  STORAGE
+// ════════════════════════════════════════
+function saveUsers() {
+  localStorage.setItem(DB_KEY, JSON.stringify(
+    users.map(u => ({ ...u, fd: Array.from(u.fd) }))
+  ));
+}
+function loadUsers() {
+  try {
+    users = JSON.parse(localStorage.getItem(DB_KEY) || '[]')
+      .map(u => ({ ...u, fd: new Float32Array(u.fd) }));
+  } catch(e) { users = []; }
+}
+function renderUsers() {
+  const el = document.getElementById('users-list');
+  if (!users.length) { el.textContent = 'None yet.'; return; }
+  el.innerHTML = users.map(u =>
+    `<div style="padding:6px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <span>👤 ${u.first} ${u.last}</span>
+      <span style="color:var(--accent);font-size:0.78rem;">blink at: ${u.pin.join(' &amp; ')}</span>
+    </div>`
+  ).join('');
+}
+
+// ════════════════════════════════════════
+//  MODELS + CAMERA
+// ════════════════════════════════════════
+async function loadModels() {
+  setLoad('Loading SSD MobileNet…');
+  await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+  setLoad('Loading Face Landmarks…');
+  await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+  setLoad('Loading Face Recognition…');
+  await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+  setLoad('Opening camera…');
+  await startCamera();
+}
+function setLoad(t) { document.getElementById('load-msg').textContent = t; }
+
+async function startCamera() {
+  const video = document.getElementById('video');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: 640, height: 480, facingMode: 'user' }
+  });
+  video.srcObject = stream;
+  await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
+  video.play();
+  syncOverlay();
+  $('loading-screen').classList.add('hidden');
+  $('main-card').classList.remove('hidden');
+  $('users-card').classList.remove('hidden');
+  loadUsers();
+  renderUsers();
+  startLoop();
+}
+function syncOverlay() {
+  const v = $('video'), c = $('overlay');
+  c.width  = v.videoWidth  || 640;
+  c.height = v.videoHeight || 480;
+}
+
+// ════════════════════════════════════════
+//  DETECTION LOOP
+// ════════════════════════════════════════
+function startLoop() {
+  const video  = $('video');
+  const canvas = $('overlay');
+  const ctx    = canvas.getContext('2d');
+
+  async function tick() {
+    try {
+      const res = await faceapi
+        .detectSingleFace(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (res) {
+        facePresent    = true;
+        lastDescriptor = res.descriptor;
+        drawFace(ctx, res.detection.box, res.landmarks);
+        facePill('ok', 'Face detected');
+        if (blinkReady) detectBlink(res.landmarks);
+      } else {
+        facePresent    = false;
+        lastDescriptor = null;
+        earBelow       = 0;
+        eyeWasClosed   = false;
+        facePill('bad', 'No face detected');
+      }
+    } catch(e) { /* skip frame */ }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function drawFace(ctx, box, lm) {
+  // face box
+  ctx.strokeStyle = '#3df5c1';
+  ctx.lineWidth   = 2;
+  ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+  // eye outlines
+  ctx.strokeStyle = 'rgba(91,143,255,0.75)';
+  ctx.lineWidth   = 1.5;
+  [lm.getLeftEye(), lm.getRightEye()].forEach(pts => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.stroke();
+  });
+}
+
+function facePill(type, msg) {
+  const el = $('face-pill');
+  el.className = 'face-pill ' + type;
+  $('face-txt').textContent = msg;
+}
+
+// ════════════════════════════════════════
+//  BLINK DETECTION  (EAR method)
+// ════════════════════════════════════════
+// EAR = (|p1-p5| + |p2-p4|) / (2 * |p0-p3|)
+// face-api 6-point eye order: 0=outer corner, 3=inner corner, 1,2 top, 4,5 bottom
+function ear(pts) {
+  const d = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+  const A = d(pts[1], pts[5]);
+  const B = d(pts[2], pts[4]);
+  const C = d(pts[0], pts[3]);
+  return C < 0.5 ? 1 : (A + B) / (2 * C);
+}
+
+function detectBlink(lm) {
+  const avgEar = (ear(lm.getLeftEye()) + ear(lm.getRightEye())) / 2;
+
+  if (avgEar < EAR_THRESH) {
+    earBelow++;
+    eyeWasClosed = true;
+  } else {
+    // Eyes open again
+    if (eyeWasClosed && earBelow >= CONSEC) {
+      // Confirmed blink — set the flag for the timer to pick up
+      blinkFlag = true;
+      showBlinkFlash();
+    }
+    earBelow     = 0;
+    eyeWasClosed = false;
+  }
+}
+
+function showBlinkFlash() {
+  const el = $('blink-flash');
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, 600);
+}
+
+// ════════════════════════════════════════
+//  FACE MATCHING
+// ════════════════════════════════════════
+function faceDist(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += (a[i]-b[i])**2;
+  return Math.sqrt(s);
+}
+function matchUser(descriptor) {
+  let best = null, bestD = Infinity;
+  for (const u of users) {
+    const d = faceDist(descriptor, u.fd);
+    if (d < bestD) { bestD = d; best = u; }
+  }
+  return bestD < MATCH_DIST ? best : null;
+}
+
+// ════════════════════════════════════════
+//  TIMER ENGINE
+//
+//  Each number N is shown for TICK_MS ms.
+//  blinkFlag is cleared THE MOMENT number N appears.
+//  After TICK_MS ms, blinkFlag is read for that N,
+//  then onTick(N, didBlink) fires, then N+1 appears.
+// ════════════════════════════════════════
+function runTimer({ numId, subId, barId, dotsId, onTick, onDone }) {
+  // Build dot indicators 1–5
+  const dotsEl = $(dotsId);
+  dotsEl.innerHTML = '';
+  for (let i = 1; i <= TIMER_MAX; i++) {
+    const d = document.createElement('div');
+    d.className   = 'bk';
+    d.id          = `${dotsId}-${i}`;
+    d.textContent = i;
+    dotsEl.appendChild(d);
+  }
+
+  const numEl = $(numId);
+  const subEl = $(subId);
+  const barEl = $(barId);
+
+  // Full reset of blink state
+  blinkReady   = false;
+  blinkFlag    = false;
+  earBelow     = 0;
+  eyeWasClosed = false;
+
+  numEl.textContent      = '–';
+  numEl.className        = 'big-num';
+  subEl.textContent      = 'Get ready…';
+  barEl.style.transition = 'none';
+  barEl.style.width      = '0%';
+
+  // ── Countdown 3 → 2 → 1 → GO ──
+  let pre = 3;
+  numEl.textContent = pre;
+
+  const preInt = setInterval(() => {
+    pre--;
+    if (pre > 0) {
+      numEl.textContent = pre;
+      numEl.className   = 'big-num';
+    } else {
+      clearInterval(preInt);
+      subEl.textContent = 'Blink at your secret numbers!';
+      showNumber(1);
+    }
+  }, 900);
+
+  // showNumber: display N, wait TICK_MS, read blink, call onTick, then showNumber(N+1)
+  function showNumber(n) {
+    if (n > TIMER_MAX) {
+      blinkReady        = false;
+      numEl.className   = 'big-num finished';
+      subEl.textContent = 'Complete!';
+      barEl.style.transition = 'none';
+      barEl.style.width      = '100%';
+      setTimeout(onDone, 500);
+      return;
+    }
+
+    // ── Reset blink accumulator for this window ──
+    blinkFlag    = false;
+    earBelow     = 0;
+    eyeWasClosed = false;
+    blinkReady   = true;          // detection loop now writes blinkFlag
+
+    // ── Show number ──
+    numEl.textContent = n;
+    numEl.className   = 'big-num active';
+    subEl.textContent = `${n} — blink now if this is your digit!`;
+
+    // Progress bar sweeps over TICK_MS
+    barEl.style.transition = 'none';
+    barEl.style.width      = ((n - 1) / TIMER_MAX * 100) + '%';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      barEl.style.transition = `width ${TICK_MS}ms linear`;
+      barEl.style.width      = (n / TIMER_MAX * 100) + '%';
+    }));
+
+    // Dim after 500ms (still visible but not flashing)
+    const dimT = setTimeout(() => {
+      if (numEl.textContent == n) numEl.className = 'big-num';
+    }, 500);
+
+    // ── After full window: capture blink result for THIS number ──
+    timerInt = setTimeout(() => {
+      clearTimeout(dimT);
+      blinkReady = false;           // stop accepting blinks for this window
+
+      const didBlink = blinkFlag;   // read result
+      blinkFlag = false;            // clean up
+
+      onTick(n, didBlink);          // report: number N → blinked yes/no
+      showNumber(n + 1);            // move to next number
+    }, TICK_MS);
+  }
+}
+
+function stopTimer() {
+  clearTimeout(timerInt);
+  clearInterval(timerInt);   // belt + braces for preInt too
+  timerInt     = null;
+  blinkReady   = false;
+  blinkFlag    = false;
+  earBelow     = 0;
+  eyeWasClosed = false;
+}
+
+// ════════════════════════════════════════
+//  REGISTER FLOW
+// ════════════════════════════════════════
+on('btn-register', () => {
+  regPin = [];
+  showOnly('sec-reg-name');
+  step(1, 'Enter your name');
+});
+on('btn-reg-c1', goHome);
+
+on('btn-reg-next', () => {
+  const first = val('reg-first'), last = val('reg-last');
+  if (!first || !last)                      return setMsg('reg-name-msg','Please enter your full name.','error');
+  if (!facePresent || !lastDescriptor)      return setMsg('reg-name-msg','No face detected. Look at the camera.','error');
+  const dupe = matchUser(lastDescriptor);
+  if (dupe) return setMsg('reg-name-msg', `This face is already registered as ${dupe.first} ${dupe.last}.`, 'error');
+
+  window._rf  = first;
+  window._rl  = last;
+  window._rfd = new Float32Array(lastDescriptor);
+
+  buildNumpad();
+  showOnly('sec-reg-pin');
+  step(2, 'Choose blink password');
+});
+
+on('btn-reg-c2', () => { showOnly('sec-reg-name'); step(1,'Enter your name'); });
+
+function buildNumpad() {
+  regPin = [];
+  refreshSlots();
+  const np = $('numpad');
+  np.innerHTML = '';
+  for (let i = 1; i <= TIMER_MAX; i++) {
+    const b = document.createElement('button');
+    b.className   = 'nkey';
+    b.textContent = i;
+    b.dataset.n   = i;
+    b.onclick     = () => togglePin(i, b);
+    np.appendChild(b);
+  }
+  $('btn-pin-confirm').disabled = true;
+  $('reg-pin-msg').innerHTML    = '';
+}
+
+function togglePin(n, btn) {
+  const idx = regPin.indexOf(n);
+  if (idx !== -1) {
+    regPin.splice(idx, 1);
+    btn.classList.remove('selected');
+  } else {
+    if (regPin.length >= 2) {
+      const old = regPin.shift();
+      document.querySelectorAll('.nkey').forEach(b => {
+        if (parseInt(b.dataset.n) === old) b.classList.remove('selected');
+      });
+    }
+    regPin.push(n);
+    btn.classList.add('selected');
+  }
+  refreshSlots();
+  $('btn-pin-confirm').disabled = regPin.length < 2;
+}
+
+function refreshSlots() {
+  for (let i = 0; i < 2; i++) {
+    const sl = $('slot-'+i);
+    sl.textContent = regPin[i] !== undefined ? regPin[i] : '–';
+    sl.className   = 'pin-slot'
+      + (regPin[i] !== undefined ? ' filled' : '')
+      + (regPin[i] === undefined && i === regPin.length ? ' active' : '');
+  }
+}
+
+on('btn-pin-confirm', () => {
+  if (regPin.length < 2) return;
+  window._rpin = [...regPin].sort((a,b) => a-b);
+  setMsg('reg-blink-info',
+    `Your password: blink at <strong>${window._rpin.join(' and ')}</strong><br>
+     Timer counts 1 → 5, one number every 2 s. Blink only at those numbers.`, 'warn');
+  $('reg-blink-msg').innerHTML = '';
+  $('reg-blink-btns').classList.remove('hidden');
+  $('btn-reg-start').disabled  = false;
+  showOnly('sec-reg-blink');
+  step(3, 'Verify blink password');
+});
+
+on('btn-reg-c3', goHome);
+
+on('btn-reg-start', () => {
+  if (!facePresent) return setMsg('reg-blink-msg','No face in frame! Stay in front of camera.','error');
+  $('btn-reg-start').disabled = true;
+  $('reg-blink-msg').innerHTML = '';
+
+  const log = {};   // tick → blinked?
+
+  runTimer({
+    numId:  'reg-num',
+    subId:  'reg-sub',
+    barId:  'reg-bar',
+    dotsId: 'reg-dots',
+
+    onTick(n, blinked) {
+      log[n] = blinked;
+      const dot = $(`reg-dots-${n}`);
+      if (blinked) {
+        dot.classList.add('hit');
+        $('reg-num').classList.add('hit');
+        setTimeout(() => $('reg-num').classList.remove('hit'), 350);
+      } else {
+        dot.classList.add('miss');
+      }
+    },
+
+    onDone() {
+      $('btn-reg-start').disabled = false;
+      const pin      = window._rpin;
+      const gotBlink = Object.keys(log).filter(k => log[k]).map(Number).sort((a,b)=>a-b);
+
+      if (pin.join(',') === gotBlink.join(',')) {
+        users.push({ first: window._rf, last: window._rl, fd: window._rfd, pin: window._rpin });
+        saveUsers();
+        renderUsers();
+        setMsg('reg-blink-msg',
+          `✓ Registered! Welcome, ${window._rf}. Your blink password is: ${window._rpin.join(' and ')}.`, 'success');
+        $('reg-blink-btns').classList.add('hidden');
+        setTimeout(goHome, 2500);
+      } else {
+        setMsg('reg-blink-msg',
+          `Mismatch. You blinked at [${gotBlink.join(', ') || 'none'}], expected [${pin.join(', ')}]. Try again.`, 'error');
+      }
+    }
+  });
+});
+
+// ════════════════════════════════════════
+//  LOGIN FLOW
+// ════════════════════════════════════════
+on('btn-login',   () => { showOnly('sec-login-face'); step(1,'Identify face'); });
+on('btn-login-c1', goHome);
+
+on('btn-identify', () => {
+  if (!facePresent || !lastDescriptor)
+    return setMsg('login-face-msg','No face detected. Look at the camera.','warn');
+  const match = matchUser(lastDescriptor);
+  if (!match)
+    return setMsg('login-face-msg','Face not recognised. Are you registered?','error');
+
+  currentUser = match;
+  $('welcome-name').textContent = `Welcome back, ${match.first}!`;
+  $('login-blink-msg').innerHTML = '';
+  $('login-blink-btns').classList.remove('hidden');
+  $('btn-login-start').disabled = false;
+  showOnly('sec-login-blink');
+  step(2, 'Blink password');
+});
+
+on('btn-login-c2', goHome);
+
+on('btn-login-start', () => {
+  if (!facePresent) return setMsg('login-blink-msg','No face in frame! Stay in front of camera.','error');
+  $('btn-login-start').disabled = true;
+  $('login-blink-msg').innerHTML = '';
+
+  const log = {};
+  let faceFailed = false;
+
+  runTimer({
+    numId:  'login-num',
+    subId:  'login-sub',
+    barId:  'login-bar',
+    dotsId: 'login-dots',
+
+    onTick(n, blinked) {
+      log[n] = blinked;
+      const dot = $(`login-dots-${n}`);
+      if (blinked) {
+        dot.classList.add('hit');
+        $('login-num').classList.add('hit');
+        setTimeout(() => $('login-num').classList.remove('hit'), 350);
+      } else {
+        dot.classList.add('miss');
+      }
+
+      // Continuous face check every tick
+      if (!facePresent || !lastDescriptor) {
+        faceFailed = true;
+      } else {
+        const live = matchUser(lastDescriptor);
+        if (!live || live.first !== currentUser.first) faceFailed = true;
+      }
+    },
+
+    onDone() {
+      $('btn-login-start').disabled = false;
+
+      if (faceFailed) {
+        return deny('Face mismatch or face lost during verification. Access denied.');
+      }
+
+      const pin      = currentUser.pin.slice().sort((a,b)=>a-b);
+      const gotBlink = Object.keys(log).filter(k=>log[k]).map(Number).sort((a,b)=>a-b);
+
+      if (pin.join(',') === gotBlink.join(',')) {
+        grant();
+      } else {
+        deny('Wrong blink pattern. Please try again.');
+      }
+    }
+  });
+});
+
+// ════════════════════════════════════════
+//  GRANT / DENY
+// ════════════════════════════════════════
+function grant() {
+  showOnly('sec-granted');
+  step(3, 'Access granted');
+  $('granted-name').textContent = `${currentUser.first} ${currentUser.last}`;
+  $('granted-time').textContent = `Session: ${new Date().toLocaleTimeString()} · ${new Date().toLocaleDateString()}`;
+}
+
+function deny(reason) {
+  showOnly('sec-denied');
+  step(0, 'Denied');
+  $('denied-reason').textContent = reason;
+  currentUser = null;
+}
+
+on('btn-retry',  goHome);
+on('btn-logout', () => { currentUser = null; goHome(); });
+on('btn-delete', () => {
+  if (!currentUser) return;
+  if (!confirm(`Delete account for ${currentUser.first} ${currentUser.last}?`)) return;
+  users = users.filter(u => !(u.first===currentUser.first && u.last===currentUser.last));
+  saveUsers(); renderUsers();
+  currentUser = null; goHome();
+});
+
+// ════════════════════════════════════════
+//  HELPERS
+// ════════════════════════════════════════
+const SECTIONS = [
+  'sec-home','sec-reg-name','sec-reg-pin','sec-reg-blink',
+  'sec-login-face','sec-login-blink','sec-granted','sec-denied'
+];
+
+function showOnly(id) {
+  SECTIONS.forEach(s => $(s).classList.toggle('hidden', s !== id));
+}
+
+function goHome() {
+  stopTimer();
+  $('reg-first').value = '';
+  $('reg-last').value  = '';
+  $('login-face-msg').innerHTML = '';
+  showOnly('sec-home');
+  step(0, 'Ready');
+}
+
+function step(n, label) {
+  for (let i = 1; i <= 3; i++) {
+    $('sd'+i).className = 'sdot'
+      + (i < n ? ' done' : '')
+      + (i === n ? ' on'  : '');
+  }
+  $('step-lbl').textContent = label;
+}
+
+function on(id, fn) { const e=$(id); if(e) e.addEventListener('click', fn); }
+function $(id) { return document.getElementById(id); }
+function val(id) { return $(id).value.trim(); }
+function setMsg(id, html, type) { $(id).innerHTML = `<div class="msg ${type}">${html}</div>`; }
+
+// ════════════════════════════════════════
+//  BOOT
+// ════════════════════════════════════════
+window.addEventListener('load', () => {
+  const poll = () => {
+    if (typeof faceapi !== 'undefined') {
+      loadModels().catch(e => setLoad('Error: ' + e.message));
+    } else {
+      setTimeout(poll, 120);
+    }
+  };
+  poll();
+});
+window.addEventListener('resize', syncOverlay);
+</script>
+</body>
+</html>
